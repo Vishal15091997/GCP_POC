@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars and set your GCP Project ID.
+project_id = "your-gcp-project-id"
+
+primary_region   = "us-central1"
+primary_zone     = "us-central1-a"
+secondary_region = "us-east1"
+secondary_zone   = "us-east1-b"
+
+# Free-Trial / Cost-Optimized Defaults:
+# - Set enable_secondary_cluster = false to deploy only Cluster 1 (1 control plane covered by Always Free credit).
+# - Spot e2-small nodes keep 2 clusters affordable on the $300 Free Trial credit.
+enable_secondary_cluster    = true
+enable_regional_clusters    = false
+node_machine_type           = "e2-small"
+node_count_per_cluster      = 2
+use_spot_nodes              = true
+
+# Paid Add-ons (skipped by default per Free Tier note; toggle true to test):
+enable_private_nodes        = false
+enable_cloud_armor          = false
+enable_binary_authorization = false
+
+bigquery_location              = "US"
+bigquery_table_expiration_days = 14

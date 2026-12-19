@@ -1,0 +1,21 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# GCP credentials / keys
+*.json
+!observability/grafana-dashboard.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/

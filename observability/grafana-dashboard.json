@@ -1,0 +1,320 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "GKE Multi-Cluster POC Observability Dashboard (BigQuery Logs + Cloud Monitoring Metrics)",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "${DS_BIGQUERY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineWidth": 2,
+            "showPoints": "auto"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": 0,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  TIMESTAMP_TRUNC(timestamp, MINUTE) AS time,\n  COALESCE(jsonPayload.app, resource.labels.container_name) AS app_name,\n  ROUND(SAFE_DIVIDE(COUNTIF(severity IN ('ERROR', 'CRITICAL') OR SAFE_CAST(jsonPayload.status_code AS INT64) >= 500) * 100.0, COUNT(*)), 2) AS error_rate_pct\nFROM `gke_observability_logs.stdout`\nWHERE $__timeFilter(timestamp)\n  AND resource.type = 'k8s_container'\n  AND jsonPayload.path IS NOT NULL\nGROUP BY time, app_name\nORDER BY time ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "1. Application Error Rate Over Time (BigQuery)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "${DS_BIGQUERY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 3 },
+              { "color": "red", "value": 10 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "options": {
+        "displayMode": "lcd",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": true
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  COALESCE(resource.labels.namespace_name, 'unknown') AS namespace,\n  COUNTIF(jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Unhealthy', 'Killing') OR severity IN ('WARNING', 'ERROR')) AS pod_restart_warnings\nFROM `gke_observability_logs.events`\nWHERE $__timeFilter(timestamp)\nGROUP BY namespace\nORDER BY pod_restart_warnings DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "2. Pod Restart & Warning Counts by Namespace (BigQuery)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "${DS_BIGQUERY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": 0,
+          "rawQuery": true,
+          "rawSql": "WITH latencies AS (\n  SELECT\n    TIMESTAMP_TRUNC(timestamp, MINUTE) AS time,\n    SAFE_CAST(jsonPayload.latency_ms AS FLOAT64) AS latency_ms\n  FROM `gke_observability_logs.stdout`\n  WHERE $__timeFilter(timestamp)\n    AND jsonPayload.latency_ms IS NOT NULL\n)\nSELECT\n  time,\n  ROUND(APPROX_QUANTILES(latency_ms, 100)[OFFSET(50)], 2) AS p50_ms,\n  ROUND(APPROX_QUANTILES(latency_ms, 100)[OFFSET(95)], 2) AS p95_ms,\n  ROUND(APPROX_QUANTILES(latency_ms, 100)[OFFSET(99)], 2) AS p99_ms\nFROM latencies\nGROUP BY time\nORDER BY time ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "3. Request Latency Percentiles (p50 / p95 / p99) (BigQuery)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "${DS_CLOUD_MONITORING}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineWidth": 2
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "metricQuery": {
+            "alignmentPeriod": "cloud-monitoring-auto",
+            "crossSeriesReducer": "REDUCE_MEAN",
+            "filters": [
+              "resource.label.namespace_name",
+              "=",
+              "web-apps"
+            ],
+            "groupBys": [
+              "resource.label.container_name"
+            ],
+            "metricType": "kubernetes.io/container/cpu/limit_utilization",
+            "perSeriesAligner": "ALIGN_MEAN",
+            "projectName": "${GCP_PROJECT_ID}"
+          },
+          "queryType": "metrics",
+          "refId": "A"
+        }
+      ],
+      "title": "4. Container CPU Utilization Trend (Cloud Monitoring)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "${DS_CLOUD_MONITORING}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineWidth": 2
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 5,
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "metricQuery": {
+            "alignmentPeriod": "cloud-monitoring-auto",
+            "crossSeriesReducer": "REDUCE_MEAN",
+            "filters": [
+              "resource.label.namespace_name",
+              "=",
+              "web-apps"
+            ],
+            "groupBys": [
+              "resource.label.container_name"
+            ],
+            "metricType": "kubernetes.io/container/memory/used_bytes",
+            "perSeriesAligner": "ALIGN_MEAN",
+            "projectName": "${GCP_PROJECT_ID}"
+          },
+          "queryType": "metrics",
+          "refId": "A"
+        }
+      ],
+      "title": "5. Container Memory Utilization Trend (Cloud Monitoring)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["gcp", "gke", "bigquery", "observability"],
+  "templating": {
+    "list": [
+      {
+        "name": "DS_BIGQUERY",
+        "query": "grafana-bigquery-datasource",
+        "type": "datasource"
+      },
+      {
+        "name": "DS_CLOUD_MONITORING",
+        "query": "stackdriver",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": "your-gcp-project-id",
+          "value": "your-gcp-project-id"
+        },
+        "name": "GCP_PROJECT_ID",
+        "query": "your-gcp-project-id",
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "title": "GCP Multi-Cluster GKE Observability",
+  "version": 1
+}

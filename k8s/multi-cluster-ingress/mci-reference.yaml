@@ -1,0 +1,58 @@
+# Reference Multi-Cluster Ingress (MCI) & MultiClusterService (MCS) manifests.
+# NOTE: Requires GKE Enterprise / Fleet & Multi-Cluster Ingress enabled (not included in Always Free).
+# Use k8s/ingress.yaml for Free-Tier / Free-Trial deployments.
+---
+apiVersion: networking.gke.io/v1
+kind: MultiClusterService
+metadata:
+  name: web-app-a-mcs
+  namespace: web-apps
+spec:
+  template:
+    spec:
+      selector:
+        app: web-app-a
+      ports:
+        - name: http
+          protocol: TCP
+          port: 80
+          targetPort: 8080
+---
+apiVersion: networking.gke.io/v1
+kind: MultiClusterService
+metadata:
+  name: web-app-b-mcs
+  namespace: web-apps
+spec:
+  template:
+    spec:
+      selector:
+        app: web-app-b
+      ports:
+        - name: http
+          protocol: TCP
+          port: 80
+          targetPort: 8080
+---
+apiVersion: networking.gke.io/v1
+kind: MultiClusterIngress
+metadata:
+  name: web-apps-mci
+  namespace: web-apps
+spec:
+  template:
+    spec:
+      backend:
+        serviceName: web-app-a-mcs
+        servicePort: 80
+      rules:
+        - http:
+            paths:
+              - path: /app-a/*
+                backend:
+                  serviceName: web-app-a-mcs
+                  servicePort: 80
+              - path: /app-b/*
+                backend:
+                  serviceName: web-app-b-mcs
+                  servicePort: 80
