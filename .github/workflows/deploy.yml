@@ -58,8 +58,8 @@ jobs:
           sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-primary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-a.yaml | kubectl apply -f -
           sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-primary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-b.yaml | kubectl apply -f -
           kubectl apply -f k8s/ingress.yaml
-          kubectl -n web-apps rollout status deployment/web-app-a --timeout=180s
-          kubectl -n web-apps rollout status deployment/web-app-b --timeout=180s
+          kubectl -n web-apps rollout status deployment/web-app-a --timeout=300s
+          kubectl -n web-apps rollout status deployment/web-app-b --timeout=300s
 
       - name: Get Secondary Cluster credentials (us-east1-b)
         uses: google-github-actions/get-gke-credentials@v2
@@ -73,5 +73,5 @@ jobs:
           sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-secondary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-a.yaml | kubectl apply -f -
           sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-secondary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-b.yaml | kubectl apply -f -
           kubectl apply -f k8s/ingress.yaml
-          kubectl -n web-apps rollout status deployment/web-app-a --timeout=180s
-          kubectl -n web-apps rollout status deployment/web-app-b --timeout=180s
+          kubectl -n web-apps rollout status deployment/web-app-a --timeout=300s
+          kubectl -n web-apps rollout status deployment/web-app-b --timeout=300s

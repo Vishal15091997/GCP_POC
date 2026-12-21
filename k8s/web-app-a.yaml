@@ -31,8 +31,8 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+      maxUnavailable: 1
+      maxSurge: 0
   selector:
     matchLabels:
       app: web-app-a
@@ -53,8 +53,8 @@ spec:
                 name: web-app-a-config
           resources:
             requests:
-              cpu: "50m"
-              memory: "96Mi"
+              cpu: "25m"
+              memory: "64Mi"
             limits:
               cpu: "250m"
               memory: "256Mi"
