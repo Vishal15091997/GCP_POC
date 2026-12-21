@@ -1,0 +1,75 @@
+name: Build and Deploy to GKE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "k8s/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: project-8d559ab1-5444-418b-8b3
+  REGION: us-central1
+  AR_REPO: us-central1-docker.pkg.dev/project-8d559ab1-5444-418b-8b3/gcp-poc-apps
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to GCP (Workload Identity)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push web-app-a & web-app-b
+        run: |
+          docker build -t "${AR_REPO}/web-app-a:${{ github.sha }}" apps/web-app-a
+          docker push "${AR_REPO}/web-app-a:${{ github.sha }}"
+          docker build -t "${AR_REPO}/web-app-b:${{ github.sha }}" apps/web-app-b
+          docker push "${AR_REPO}/web-app-b:${{ github.sha }}"
+
+      - name: Get Primary Cluster credentials (us-central1-a)
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: gke-primary-cluster
+          location: us-central1-a
+
+      - name: Deploy & rollout on Primary Cluster
+        run: |
+          kubectl apply -f k8s/namespaces.yaml
+          sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-primary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-a.yaml | kubectl apply -f -
+          sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-primary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-b.yaml | kubectl apply -f -
+          kubectl apply -f k8s/ingress.yaml
+          kubectl -n web-apps rollout status deployment/web-app-a --timeout=180s
+          kubectl -n web-apps rollout status deployment/web-app-b --timeout=180s
+
+      - name: Get Secondary Cluster credentials (us-east1-b)
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: gke-secondary-cluster
+          location: us-east1-b
+
+      - name: Deploy & rollout on Secondary Cluster
+        run: |
+          kubectl apply -f k8s/namespaces.yaml
+          sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-secondary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-a.yaml | kubectl apply -f -
+          sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__ARTIFACT_REGISTRY__|${AR_REPO}|g" -e "s|__CLUSTER_NAME__|gke-secondary-cluster|g" -e "s|:1.0.0|:${{ github.sha }}|g" k8s/web-app-b.yaml | kubectl apply -f -
+          kubectl apply -f k8s/ingress.yaml
+          kubectl -n web-apps rollout status deployment/web-app-a --timeout=180s
+          kubectl -n web-apps rollout status deployment/web-app-b --timeout=180s

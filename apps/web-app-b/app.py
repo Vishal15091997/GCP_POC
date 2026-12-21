@@ -3,9 +3,11 @@
 import json
 import logging
 import os
+import platform
 import random
 import socket
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -18,6 +20,21 @@ APP_VERSION = os.getenv("APP_VERSION", "1.0.0")
 CLUSTER_NAME = os.getenv("CLUSTER_NAME", "gke-primary")
 ENVIRONMENT = os.getenv("ENVIRONMENT", "poc")
 INTEGRATION_MODE = os.getenv("INTEGRATION_MODE", "stateless-free-tier")
+
+STARTED_AT = datetime.now(timezone.utc)
+START_MONOTONIC = time.monotonic()
+_METRICS_LOCK = threading.Lock()
+_METRICS = {
+    "total_requests": 0,
+    "error_requests": 0,
+    "last_error_at": None,
+}
+
+SAMPLE_EVENTS = [
+    {"event_id": "evt-01", "source": "gke-ingress", "state": "healthy"},
+    {"event_id": "evt-02", "source": "cloud-logging-sink", "state": "streaming"},
+    {"event_id": "evt-03", "source": "bigquery-dataset", "state": "ready"},
+]
 
 
 class JsonFormatter(logging.Formatter):
@@ -68,10 +85,10 @@ HTML_PAGE = """
   <div class="card">
     <h3>Endpoints</h3>
     <ul>
-      <li><a href="/app-b/api/status">/app-b/api/status</a> - Cluster & pod status JSON</li>
+      <li><a href="/app-b/api/status">/app-b/api/status</a> - Detailed cluster &amp; pod status JSON</li>
       <li><a href="/app-b/api/events">/app-b/api/events</a> - Sample event feed</li>
       <li><a href="/app-b/api/error">/app-b/api/error</a> - Trigger simulated HTTP 500 error</li>
-      <li><a href="/app-b/healthz">/app-b/healthz</a></li>
+      <li><a href="/app-b/healthz">/app-b/healthz</a> | <a href="/app-b/readyz">/app-b/readyz</a></li>
     </ul>
   </div>
 </body>
@@ -87,8 +104,14 @@ def start_timer() -> None:
 @app.after_request
 def log_request(response):
     latency_ms = round((time.perf_counter() - g.start_time) * 1000, 2)
-    severity = "ERROR" if response.status_code >= 500 else "INFO"
-    level = logging.ERROR if response.status_code >= 500 else logging.INFO
+    is_error = response.status_code >= 500
+    with _METRICS_LOCK:
+        _METRICS["total_requests"] += 1
+        if is_error:
+            _METRICS["error_requests"] += 1
+            _METRICS["last_error_at"] = datetime.now(timezone.utc).isoformat()
+    severity = "ERROR" if is_error else "INFO"
+    level = logging.ERROR if is_error else logging.INFO
     logger.log(
         level,
         f"{request.method} {request.path} -> {response.status_code}",
@@ -127,29 +150,94 @@ def index():
     )
 
 
+def _metrics_snapshot() -> dict:
+    with _METRICS_LOCK:
+        total = _METRICS["total_requests"]
+        errors = _METRICS["error_requests"]
+        last_error = _METRICS["last_error_at"]
+    return {
+        "total_requests": total,
+        "error_requests": errors,
+        "error_rate_pct": round((errors * 100.0 / total), 2) if total else 0.0,
+        "last_error_at": last_error,
+    }
+
+
 @app.get("/healthz")
 @app.get("/app-b/healthz")
 def healthz():
-    return jsonify({"status": "ok", "app": APP_NAME, "pod": socket.gethostname()}), 200
+    return jsonify(
+        {
+            "status": "ok",
+            "probe": "liveness",
+            "app": APP_NAME,
+            "version": APP_VERSION,
+            "cluster": CLUSTER_NAME,
+            "pod": socket.gethostname(),
+            "pid": os.getpid(),
+            "uptime_seconds": round(time.monotonic() - START_MONOTONIC, 2),
+            "checks": {
+                "process": "up",
+                "http_server": "listening",
+            },
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    ), 200
 
 
 @app.get("/readyz")
 @app.get("/app-b/readyz")
 def readyz():
-    return jsonify({"status": "ready", "app": APP_NAME, "cluster": CLUSTER_NAME}), 200
+    simulate_unhealthy = request.args.get("simulate", "").lower() == "unhealthy"
+    checks = {
+        "config_loaded": bool(APP_NAME and CLUSTER_NAME),
+        "event_feed_ready": len(SAMPLE_EVENTS) > 0,
+        "integration_mode": INTEGRATION_MODE,
+        "forced_unhealthy": simulate_unhealthy,
+    }
+    is_ready = checks["config_loaded"] and checks["event_feed_ready"] and not simulate_unhealthy
+    status_code = 200 if is_ready else 503
+    return jsonify(
+        {
+            "status": "ready" if is_ready else "not_ready",
+            "probe": "readiness",
+            "app": APP_NAME,
+            "version": APP_VERSION,
+            "cluster": CLUSTER_NAME,
+            "pod": socket.gethostname(),
+            "uptime_seconds": round(time.monotonic() - START_MONOTONIC, 2),
+            "checks": checks,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    ), status_code
 
 
+@app.get("/status")
 @app.get("/api/status")
+@app.get("/app-b/status")
 @app.get("/app-b/api/status")
 def status():
     time.sleep(random.uniform(0.01, 0.08))
     return jsonify(
         {
+            "status": "healthy",
             "app": APP_NAME,
+            "service_role": "telemetry-status-portal",
             "version": APP_VERSION,
+            "environment": ENVIRONMENT,
             "cluster": CLUSTER_NAME,
             "pod": socket.gethostname(),
             "integration_mode": INTEGRATION_MODE,
+            "started_at": STARTED_AT.isoformat(),
+            "uptime_seconds": round(time.monotonic() - START_MONOTONIC, 2),
+            "runtime": {
+                "python_version": platform.python_version(),
+                "pid": os.getpid(),
+            },
+            "dependencies": {
+                "event_sources_count": len(SAMPLE_EVENTS),
+            },
+            "telemetry": _metrics_snapshot(),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
     ), 200
@@ -159,12 +247,7 @@ def status():
 @app.get("/app-b/api/events")
 def events():
     time.sleep(random.uniform(0.02, 0.12))
-    sample_events = [
-        {"event_id": "evt-01", "source": "gke-ingress", "state": "healthy"},
-        {"event_id": "evt-02", "source": "cloud-logging-sink", "state": "streaming"},
-        {"event_id": "evt-03", "source": "bigquery-dataset", "state": "ready"},
-    ]
-    return jsonify({"app": APP_NAME, "pod": socket.gethostname(), "events": sample_events}), 200
+    return jsonify({"app": APP_NAME, "pod": socket.gethostname(), "events": SAMPLE_EVENTS}), 200
 
 
 @app.get("/api/error")
