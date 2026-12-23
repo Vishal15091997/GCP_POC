@@ -72,7 +72,7 @@ spec:
       serviceAccountName: grafana-ksa
       containers:
         - name: grafana
-          image: grafana/grafana:11.4.0
+          image: grafana/grafana:latest
           ports:
             - containerPort: 3000
               name: http
