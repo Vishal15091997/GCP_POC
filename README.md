@@ -7,6 +7,7 @@ End-to-end GCP Proof-of-Concept built for **Google Cloud Shell** and **GCP Free 
 - **Observability & Analytics** ([`observability/`](observability/bigquery_queries.sql)): BigQuery schema documentation, sample log-analysis SQL queries, and a 6-panel Grafana dashboard ([`grafana-dashboard.json`](observability/grafana-dashboard.json)) backed by BigQuery + Cloud Monitoring.
 - **CI/CD Pipeline** ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)): Automated build & multi-cluster rolling rollout via GitHub Actions + Workload Identity Federation (OIDC).
 - **Documentation & Scripts**:
+  - [Complete Project Report & Validation Evidence (PDF)](docs/GCP_POC_Document.pdf) | [Word (.docx)](docs/GCP_POC_Document.docx)
   - [Architecture & Design Rationale](docs/architecture.md)
   - [Google Cloud Shell Step-by-Step Guide](docs/step-by-step-guide.md)
   - [Troubleshooting Scenarios](docs/troubleshooting-scenario.md)
