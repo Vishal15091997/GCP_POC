@@ -176,3 +176,11 @@ resource "google_service_account_iam_member" "web_app_b_wi" {
 
   depends_on = [google_container_cluster.primary]
 }
+
+resource "google_service_account_iam_member" "grafana_wi" {
+  service_account_id = google_service_account.grafana_reader.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${var.project_id}.svc.id.goog[web-apps/grafana-ksa]"
+
+  depends_on = [google_container_cluster.primary]
+}
