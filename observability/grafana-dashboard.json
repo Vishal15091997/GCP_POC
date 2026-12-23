@@ -80,12 +80,13 @@
           "color": {
             "mode": "thresholds"
           },
+          "min": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               { "color": "green", "value": null },
-              { "color": "orange", "value": 3 },
-              { "color": "red", "value": 10 }
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
             ]
           }
         },
@@ -112,11 +113,11 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  COALESCE(resource.labels.namespace_name, 'unknown') AS namespace,\n  COUNTIF(jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Unhealthy', 'Killing') OR severity IN ('WARNING', 'ERROR')) AS pod_restart_warnings\nFROM `gke_observability_logs.events`\nWHERE $__timeFilter(timestamp)\nGROUP BY namespace\nORDER BY pod_restart_warnings DESC",
+          "rawSql": "SELECT\n  resource.labels.namespace_name AS namespace,\n  COUNTIF(jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Evicted')) AS pod_restarts\nFROM `gke_observability_logs.events`\nWHERE $__timeFilter(timestamp)\n  AND resource.labels.namespace_name IS NOT NULL\nGROUP BY namespace\nORDER BY pod_restarts DESC, namespace ASC",
           "refId": "A"
         }
       ],
-      "title": "2. Pod Restart & Warning Counts by Namespace (BigQuery)",
+      "title": "2. Pod Restart Counts by Namespace (BigQuery)",
       "type": "bargauge"
     },
     {
@@ -246,7 +247,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 24,
+        "w": 12,
         "x": 0,
         "y": 16
       },
@@ -283,6 +284,47 @@
       ],
       "title": "5. Container Memory Utilization Trend (Cloud Monitoring)",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "${DS_BIGQUERY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 6,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "occurrences"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  COALESCE(resource.labels.namespace_name, 'cluster/node') AS namespace,\n  COALESCE(jsonPayload.reason, severity) AS event_reason,\n  COUNT(*) AS occurrences\nFROM `gke_observability_logs.events`\nWHERE $__timeFilter(timestamp)\n  AND (severity IN ('WARNING', 'ERROR') OR jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Unhealthy', 'FailedScheduling', 'Killing'))\nGROUP BY namespace, event_reason\nORDER BY occurrences DESC\nLIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "title": "6. Kubernetes Warnings & Scheduling Events (BigQuery)",
+      "type": "table"
     }
   ],
   "refresh": "30s",

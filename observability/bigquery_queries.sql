@@ -33,24 +33,29 @@ ORDER BY
 
 
 -- ----------------------------------------------------------------------------
--- 2. GRAFANA PANEL 2: Pod Restart & CrashLoop / BackOff Counts by Namespace
---    Tracks Kubernetes BackOff / Killing / Unhealthy / Started events by namespace.
+-- 2. GRAFANA PANEL 2: Pod Restart Counts by Namespace
+--    Filters strictly to genuine pod crash/restart reasons and excludes
+--    cluster/node-level events that do not belong to a Kubernetes namespace.
 -- ----------------------------------------------------------------------------
 SELECT
-  COALESCE(resource.labels.namespace_name, 'unknown') AS namespace,
+  resource.labels.namespace_name AS namespace,
   COUNTIF(
-    jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Unhealthy', 'Killing')
+    jsonPayload.reason IN ('BackOff', 'CrashLoopBackOff', 'OOMKilling', 'Evicted')
+  ) AS pod_restarts,
+  COUNTIF(
+    jsonPayload.reason IN ('Unhealthy', 'FailedScheduling', 'FailedMount', 'Killing')
     OR severity IN ('WARNING', 'ERROR')
-  ) AS restart_or_warning_events,
-  COUNT(*) AS total_k8s_events
+  ) AS warning_events
 FROM
   `gke_observability_logs.events`
 WHERE
   timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
+  AND resource.labels.namespace_name IS NOT NULL
 GROUP BY
   namespace
 ORDER BY
-  restart_or_warning_events DESC;
+  pod_restarts DESC,
+  warning_events DESC;
 
 
 -- ----------------------------------------------------------------------------
